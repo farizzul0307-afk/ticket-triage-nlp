@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IT ticket triage: a small NLP classifier you can try</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#14181f;--mut:#5b6573;--line:#e1e5ea;--a:#2a6fdb;--b:#e0813b;--c:#2e9e75}
+@media(prefers-color-scheme:dark){:root{--bg:#10141a;--card:#181e27;--ink:#e8ecf1;--mut:#9aa6b5;--line:#2a3340;--a:#6aa3ff;--b:#f0a05f;--c:#55cba0}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+header,main,footer{max-width:980px;margin:auto;padding:0 20px}header{padding-top:26px}h1{margin:0 0 4px;font-size:1.65rem}header p{margin:0;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin:14px 0}
+h2{margin:0 0 8px;font-size:1.1rem}.mut{color:var(--mut);font-size:.9rem}
+textarea{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:70px;resize:vertical}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:5px 10px;border-radius:8px;cursor:pointer;margin:4px 6px 0 0;font-size:.85rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.bar{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:.9rem}.bar span:first-child{width:78px}.bar i{display:block;height:14px;border-radius:4px;background:var(--a)}.bar.top i{background:var(--c)}
+.chips span{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:1px 9px;margin:3px 4px 0 0;font-size:.82rem}
+.chips .pos{background:color-mix(in srgb,var(--c) 18%,transparent)}.chips .neg{background:color-mix(in srgb,var(--b) 18%,transparent)}
+table{width:100%;border-collapse:collapse;font-size:.88rem}th,td{text-align:left;padding:5px 7px;border-bottom:1px solid var(--line)}th{color:var(--mut)}
+.take{border-left:4px solid var(--b);padding:6px 12px;background:color-mix(in srgb,var(--b) 8%,transparent);margin-top:10px}
+th.n,td.n{text-align:right}footer{color:var(--mut);font-size:.82rem;padding-bottom:30px}
+</style></head><body>
+<header><h1>IT ticket triage</h1><p>A small NLP model that reads a support ticket and predicts its category and priority. Type a ticket below. It runs in your browser using the weights trained in Python.</p></header>
+<main>
+<div class="card"><textarea id="t" placeholder="Type a ticket, for example: urgent: outlook is not receiving emails">urgent: all users affected. goods receipt posting fails in MIGO with an sap message</textarea>
+<div id="ex"></div></div>
+<div class="grid"><div class="card"><h2>Category</h2><div id="cat"></div><div class="mut" style="margin-top:8px">Words that pushed toward the top category</div><div class="chips" id="why"></div></div>
+<div class="card"><h2>Priority</h2><div id="pri"></div><p class="mut" style="margin:8px 0 0">Priority is guessed only from wording such as "urgent" or "no rush". Many tickets give no such clue, so expect mistakes.</p></div></div>
+<div class="card"><h2>How well does it work?</h2><p class="mut">Tests use ticket patterns (templates) the model never saw in training, which is harder than a random split. The "with typos" column adds random letter swaps.</p><div id="res">Loading...</div></div>
+<div class="card"><h2>Where it fails</h2><div id="err"></div></div>
+</main>
+<footer>All tickets are synthetic, generated from templates, so scores here are higher than they would be on real tickets. The in-browser model is the same TF-IDF and logistic regression as the Python code, with weights rounded to one decimal.</footer>
+<script>
+const $=s=>document.querySelector(s);let M=null,R=null;
+const EX=["outlook is not receiving new emails since yesterday","urgent: vpn will not connect, all users affected","no rush, please install Zoom on my laptop","I need sap access to the MM module for ME21N","my laptop screen is flickering and goes black","forgot my password and cannot log in to the portal","excel freezes when I apply a filter to the sheet"];
+function tok(s){const w=(s.toLowerCase().match(/\b\w\w+\b/g)||[]);const g=w.slice();for(let i=0;i<w.length-1;i++)g.push(w[i]+" "+w[i+1]);return g}
+function score(m,text){const idx={};m.vocab.forEach((v,i)=>idx[v]=i);const x={};tok(text).forEach(t=>{if(t in idx)x[idx[t]]=(x[idx[t]]||0)+1});
+ let n=0;for(const i in x){x[i]*=m.idf[i];n+=x[i]*x[i]}n=Math.sqrt(n)||1;for(const i in x)x[i]/=n;
+ const z=m.coef.map((w,k)=>{let s=m.b[k];for(const i in x)s+=w[i]*x[i];return s});const mx=Math.max(...z),e=z.map(v=>Math.exp(v-mx)),S=e.reduce((a,b)=>a+b,0);
+ return{p:e.map(v=>v/S),x,idx}}
+function bars(el,classes,p){const top=p.indexOf(Math.max(...p));el.innerHTML=classes.map((c,i)=>`<div class="bar ${i==top?"top":""}"><span>${c}</span><i style="width:${Math.round(p[i]*200)}px"></i><span>${(p[i]*100).toFixed(0)}%</span></div>`).join("");return top}
+function run(){if(!M)return;const t=$("#t").value,c=score(M.cat,t),top=bars($("#cat"),M.cat.classes,c.p);bars($("#pri"),M.pri.classes,score(M.pri,t).p);
+ const contrib=Object.keys(c.x).map(i=>[M.cat.vocab[i],M.cat.coef[top][i]*c.x[i]]).sort((a,b)=>b[1]-a[1]);
+ $("#why").innerHTML=contrib.length?contrib.slice(0,6).filter(v=>v[1]>0).map(v=>`<span class=pos>${v[0]}</span>`).join("")||"<span>none of the known words point this way</span>":"<span class=neg>no known words in this ticket</span>"}
+$("#ex").innerHTML=EX.map(e=>`<button>${e}</button>`).join("");$("#ex").onclick=e=>{if(e.target.tagName=="BUTTON"){$("#t").value=e.target.textContent;run()}};$("#t").oninput=run;
+fetch("model.json").then(r=>r.json()).then(m=>{M=m;run()}).catch(()=>$("#cat").textContent="The model loads when this page is served over http (GitHub Pages).");
+fetch("results.json").then(r=>r.json()).then(r=>{R=r;const L={majority:"Always guess the most common",keyword_rules:"Hand-written keyword rules",naive_bayes:"Naive Bayes",logreg:"Logistic regression (this demo)"};
+ let h=`<table><tr><th>Method</th><th class=n>Unseen templates</th><th class=n>Unseen + typos</th></tr>`+Object.entries(r.models).map(([k,v])=>`<tr><td>${L[k]}</td><td class=n>${(v.unseen_templates.accuracy*100).toFixed(1)}%</td><td class=n>${(v.unseen_plus_typos.accuracy*100).toFixed(1)}%</td></tr>`).join("")+`</table>`;
+ h+=`<p class=mut style="margin:8px 0 0">Test tickets: ${r.n_test} (${r.n_noisy} with typos). Priority accuracy: ${(r.priority.accuracy*100).toFixed(1)}%.</p><div class=take><b>Honest read:</b> my hand-written keyword rules score highest, but I wrote them after reading the templates, so they have an unfair advantage on this synthetic data. Real tickets are messier, which is where a learned model usually helps.</div>`;$("#res").innerHTML=h;
+ const cf=r.confusion,L2=cf.labels;let e=`<p class=mut>Confusion matrix on unseen templates (rows are the true category).</p><table><tr><th></th>${L2.map(l=>`<th class=n>${l}</th>`).join("")}</tr>${cf.matrix.map((row,i)=>`<tr><td>${L2[i]}</td>${row.map((v,j)=>`<td class=n style="${i==j?"font-weight:700":v?"color:var(--b);font-weight:700":"color:var(--mut)"}">${v}</td>`).join("")}</tr>`).join("")}</table>`;
+ const bad=cf.matrix[3][0]+cf.matrix[3][1];e+=`<div class=take>Most mistakes (${bad} of ${cf.matrix.flat().reduce((a,b)=>a+b,0)-cf.matrix.reduce((a,r,i)=>a+r[i],0)}) are software tickets such as <i>"${r.errors[0].text}"</i>. Those words (excel, filter, sheet) never appeared in the training templates, so the model has nothing to go on. A model only knows the words it has seen.</div>`;$("#err").innerHTML=e}).catch(()=>$("#res").textContent="Results load when served over http.");
+</script></body></html>
