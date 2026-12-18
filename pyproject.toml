@@ -1,0 +1,9 @@
+[project]
+name = "tickets"
+version = "0.1.0"
+description = "Classify synthetic IT support tickets with TF-IDF and logistic regression"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scikit-learn"]
+license = {text = "MIT"}
+[tool.setuptools]
+packages = ["tickets"]
